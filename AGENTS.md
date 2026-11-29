@@ -17,9 +17,11 @@ Goals, in order:
 Leases are read over SSH from the single configured pfSense firewall. The
 verified deployment runs pfSense Plus 26.03 with ISC `dhcpd`, so the source
 is the ISC lease database (`/var/dhcpd/var/db/dhcpd.leases`); the last lease
-block for each IP takes precedence. Interface names come from the configured
-IPv4 subnets under `interfaces` in `/conf/config.xml`; keep that
-configuration in memory and never log it because it contains secrets.
+block for each IP takes precedence. The lease file records no interface, so
+interface names come from the IPv4 subnets in the `[interfaces]` table of
+the settings file below (see `src/subnets.rs`). `/conf/config.xml` is read
+only for the static mappings `list --all` shows; keep it in memory and never
+log it because it contains secrets.
 
 Shell out to `ssh` so the user's `~/.ssh/config`, agent and `known_hosts`
 apply and no crypto crate is needed. Current access uses the
