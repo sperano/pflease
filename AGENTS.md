@@ -14,13 +14,25 @@ Goals, in order:
 2. Filter and sort them (by hostname, MAC, IP range, state, interface).
 3. Promote a lease to a static mapping on the firewall.
 
-Leases are read over SSH from pfSense's ISC lease database
-(`/var/dhcpd/var/db/dhcpd.leases`), by shelling out to `ssh` so the user's
-`~/.ssh/config`, agent and `known_hosts` apply and no crypto crate is
-needed. The REST API package is not installed on the target firewall and is
-in maintenance mode, and the firewall still runs ISC `dhcpd`; keep the
-source behind the `LeaseSource` trait so a Kea reader can replace it. The
-write path for static mappings is decided separately, before `promote`.
+Leases are read over SSH from the single configured pfSense firewall. The
+verified deployment runs pfSense Plus 26.03 with ISC `dhcpd`, so the source
+is the ISC lease database (`/var/dhcpd/var/db/dhcpd.leases`); the last lease
+block for each IP takes precedence. The lease file records no interface, so
+interface names come from the IPv4 subnets in the `[interfaces]` table of
+the settings file below (see `src/subnets.rs`). `/conf/config.xml` is read
+only for the static mappings `list --all` shows; keep it in memory and never
+log it because it contains secrets.
+
+Shell out to `ssh` so the user's `~/.ssh/config`, agent and `known_hosts`
+apply and no crypto crate is needed. Current access uses the
+key-authenticated `admin` account; keep the SSH host and user in runtime
+configuration rather than in source. The REST API package is not installed on the target firewall and is
+in maintenance mode, and ISC DHCP is deprecated; keep transport and parsing
+separate behind the `LeaseSource` trait so a Kea reader can replace the
+parser and lease-file path without changing the display or filter code. The
+write path for static mappings is decided separately, before `promote`; SSH
+read access does not imply direct edits to `config.xml`. Recorded,
+anonymized source fixtures are in `tests/fixtures/`.
 
 Settings come from `~/.config/pflease/config.toml` (or `--config`), then
 `PFLEASE_*` environment variables, then flags; see `src/config.rs`. No
