@@ -17,6 +17,7 @@ user = "file-user"
 port = 2201
 identity_file = "/keys/file"
 lease_file = "/file/dhcpd.leases"
+vars_file = "/file/pfsense.yml"
 
 [firewalls.lab]
 host = "lab.example"
@@ -66,6 +67,7 @@ fn all_env() -> Vec<(&'static str, &'static str)> {
         ("PFLEASE_PORT", "2203"),
         ("PFLEASE_IDENTITY_FILE", "/keys/env"),
         ("PFLEASE_LEASE_FILE", "/env/dhcpd.leases"),
+        ("PFLEASE_VARS_FILE", "/env/pfsense.yml"),
     ]
 }
 
@@ -76,6 +78,7 @@ fn all_flags() -> Layer {
         port: Some(port(FLAG_PORT)),
         identity_file: Some("/keys/flag".into()),
         lease_file: Some("/flag/dhcpd.leases".into()),
+        vars_file: Some("/flag/pfsense.yml".into()),
         interfaces: None,
     }
 }
@@ -92,6 +95,7 @@ fn file_settings_apply_alone() {
             port: Some(port(2201)),
             identity_file: Some("/keys/file".into()),
             lease_file: "/file/dhcpd.leases".into(),
+            vars_file: Some("/file/pfsense.yml".into()),
             interfaces: Subnets::default(),
         }
     );
@@ -109,6 +113,7 @@ fn env_overrides_file() {
             port: Some(port(ENV_PORT)),
             identity_file: Some("/keys/env".into()),
             lease_file: "/env/dhcpd.leases".into(),
+            vars_file: Some("/env/pfsense.yml".into()),
             interfaces: Subnets::default(),
         }
     );
@@ -130,6 +135,7 @@ fn flags_override_env_and_file() {
             port: Some(port(FLAG_PORT)),
             identity_file: Some("/keys/flag".into()),
             lease_file: "/flag/dhcpd.leases".into(),
+            vars_file: Some("/flag/pfsense.yml".into()),
             interfaces: Subnets::default(),
         }
     );
@@ -162,6 +168,7 @@ fn optional_settings_default_to_ssh_and_the_isc_lease_file() {
             port: None,
             identity_file: None,
             lease_file: DEFAULT_LEASE_FILE.into(),
+            vars_file: None,
             interfaces: Subnets::default(),
         }
     );
@@ -357,7 +364,8 @@ fn unknown_key_such_as_a_password_is_rejected_without_its_value() {
         err.to_string(),
         format!(
             "invalid config file {}: unknown field `password`, expected one of `host`, \
-             `user`, `port`, `identity_file`, `lease_file`, `interfaces`, `firewalls` (line 2, column 1)",
+             `user`, `port`, `identity_file`, `lease_file`, `vars_file`, `interfaces`, \
+             `firewalls` (line 2, column 1)",
             path.display()
         )
     );
@@ -437,6 +445,7 @@ fn empty_flags_leave_the_file_and_env_settings() {
             port: None,
             identity_file: Some(PathBuf::new()),
             lease_file: Some(String::new()),
+            vars_file: Some(PathBuf::new()),
             interfaces: None,
         },
     };
@@ -449,6 +458,7 @@ fn empty_flags_leave_the_file_and_env_settings() {
             port: Some(port(2201)),
             identity_file: Some("/keys/file".into()),
             lease_file: "/file/dhcpd.leases".into(),
+            vars_file: Some("/file/pfsense.yml".into()),
             interfaces: Subnets::default(),
         }
     );
@@ -456,10 +466,12 @@ fn empty_flags_leave_the_file_and_env_settings() {
 
 #[test]
 fn empty_file_paths_fall_back_to_the_defaults() {
-    let (_dir, path) = file("host = \"h\"\nidentity_file = \"\"\nlease_file = \"\"\n");
+    let (_dir, path) =
+        file("host = \"h\"\nidentity_file = \"\"\nlease_file = \"\"\nvars_file = \"\"\n");
     let settings = load_with(&with_config(&path), &[]).expect("loads");
     assert_eq!(settings.identity_file, None);
     assert_eq!(settings.lease_file, DEFAULT_LEASE_FILE);
+    assert_eq!(settings.vars_file, None);
 }
 
 #[test]

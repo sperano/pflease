@@ -12,6 +12,7 @@ pub mod isc;
 pub mod lease;
 pub mod mac;
 pub mod mac_prefix;
+pub mod promote;
 pub mod sort;
 pub mod source;
 pub mod ssh;
@@ -21,6 +22,7 @@ pub mod subnets;
 pub mod table;
 #[cfg(test)]
 mod test_support;
+pub mod vars;
 
 pub use filter::Filter;
 pub use ip_range::{IpRange, ParseIpRangeError};

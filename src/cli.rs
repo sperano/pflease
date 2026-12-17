@@ -1,11 +1,13 @@
 //! Command-line interface definition.
 
+use std::net::Ipv4Addr;
 use std::num::NonZeroU16;
 use std::path::PathBuf;
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand};
 use pflease::config::{Layer, Options};
+use pflease::promote::{LeaseRef, Mode, Request};
 use pflease::{Filter, IpRange, LeaseState, MacPrefix, Sort, SortKey};
 
 /// List and filter the DHCP leases of a pfSense firewall.
@@ -44,6 +46,10 @@ pub struct ConfigArgs {
     /// Path of the lease database on the firewall.
     #[arg(long, global = true, value_name = "PATH")]
     pub lease_file: Option<String>,
+    /// Ansible host vars file whose `pfsense_dhcp_static_maps` promote
+    /// edits.
+    #[arg(long, global = true, value_name = "PATH")]
+    pub vars_file: Option<PathBuf>,
 }
 
 impl ConfigArgs {
@@ -58,6 +64,7 @@ impl ConfigArgs {
                 port: self.port,
                 identity_file: self.identity_file.clone(),
                 lease_file: self.lease_file.clone(),
+                vars_file: self.vars_file.clone(),
                 interfaces: None,
             },
         }
@@ -85,6 +92,66 @@ pub enum Command {
         #[command(flatten)]
         sort: SortArgs,
     },
+    /// Make a lease's address a static mapping in the Ansible vars file
+    /// (--vars-file), which owns pfSense's static mappings.
+    ///
+    /// Adds the mapping to its interface's list, or updates the entry with
+    /// the lease's MAC, keeping the file's comments and order. Prints the
+    /// diff and asks before writing. Never changes the firewall: commit the
+    /// file and run `just pfsense-dhcp` once it is merged.
+    Promote(PromoteArgs),
+}
+
+/// The `promote` arguments.
+#[derive(Debug, Args)]
+pub struct PromoteArgs {
+    /// The lease: its IPv4 address, or its MAC address (the active lease
+    /// when the MAC has several).
+    #[arg(value_name = "LEASE")]
+    pub lease: LeaseRef,
+    /// Hostname of the mapping [default: the lease's].
+    #[arg(long)]
+    pub hostname: Option<String>,
+    /// Fixed address of the mapping [default: the lease's]; pfSense refuses
+    /// one inside the DHCP pool.
+    #[arg(long, value_name = "ADDRESS")]
+    pub ip: Option<Ipv4Addr>,
+    /// pfSense interface (its config.xml name, such as opt8) whose list
+    /// takes the mapping [default: the lease's interface from
+    /// [interfaces]].
+    #[arg(long, value_name = "NAME")]
+    pub interface: Option<String>,
+    /// Description of the mapping [default: none, or the entry's own].
+    #[arg(long, value_name = "TEXT")]
+    pub descr: Option<String>,
+    /// Print the diff without writing.
+    #[arg(long, conflicts_with = "yes")]
+    pub dry_run: bool,
+    /// Write without asking.
+    #[arg(long, short)]
+    pub yes: bool,
+}
+
+impl PromoteArgs {
+    /// The request these arguments make.
+    pub fn request(&self) -> Request {
+        Request {
+            lease: self.lease,
+            hostname: self.hostname.clone(),
+            ip: self.ip,
+            interface: self.interface.clone(),
+            descr: self.descr.clone(),
+        }
+    }
+
+    /// Whether and how to write.
+    pub fn mode(&self) -> Mode {
+        match (self.dry_run, self.yes) {
+            (true, _) => Mode::DryRun,
+            (false, true) => Mode::Yes,
+            (false, false) => Mode::Confirm,
+        }
+    }
 }
 
 /// The `list` flags that select leases.
@@ -172,3 +239,7 @@ impl From<&FilterArgs> for Filter {
 #[cfg(test)]
 #[path = "cli_test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cli_promote_test.rs"]
+mod promote_tests;

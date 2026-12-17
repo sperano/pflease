@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use jiff::tz::{Offset, TimeZone};
 use pflease::{Lease, LeaseSource, LeaseState, MacAddr, SourceError};
 
-use super::{RunError, cli::Cli, execute, run};
+use super::{RunError, Terminal, cli::Cli, execute, run};
 
 /// The library's `FakeSource` is test-only inside the library, so the binary
 /// keeps its own: a source that fails with a fixed message.
@@ -76,6 +76,17 @@ fn start_cell(output: &str) -> String {
     format!("{} {}", row[3], row[4])
 }
 
+/// Runs `cli` with no vars file and no input, returning what it printed.
+fn list(cli: &Cli, source: &dyn LeaseSource, local: &TimeZone) -> Result<String, RunError> {
+    let mut out = Vec::new();
+    let mut terminal = Terminal {
+        input: &mut &b""[..],
+        out: &mut out,
+    };
+    run(cli, source, None, local, &mut terminal)?;
+    Ok(String::from_utf8(out).expect("UTF-8 output"))
+}
+
 fn parse(args: &[&str]) -> Cli {
     Cli::try_parse_from(args).expect("arguments parse")
 }
@@ -83,13 +94,13 @@ fn parse(args: &[&str]) -> Cli {
 #[test]
 fn list_renders_the_source_table() {
     let output =
-        run(&parse(&["pflease", "list", "--utc"]), &Empty, &local()).expect("empty source");
+        list(&parse(&["pflease", "list", "--utc"]), &Empty, &local()).expect("empty source");
     assert_eq!(output, "IP  MAC  HOSTNAME  START  END  STATE  INTERFACE\n");
 }
 
 #[test]
 fn list_reports_source_errors() {
-    let err = run(&parse(&["pflease", "list"]), &Failing, &local()).expect_err("failing source");
+    let err = list(&parse(&["pflease", "list"]), &Failing, &local()).expect_err("failing source");
     assert!(matches!(err, RunError::Source(SourceError::Unavailable(_))));
     assert_eq!(
         err.to_string(),
@@ -99,13 +110,13 @@ fn list_reports_source_errors() {
 
 #[test]
 fn list_shows_times_in_the_local_zone_by_default() {
-    let output = run(&parse(&["pflease", "list"]), &Started, &local()).expect("lease");
+    let output = list(&parse(&["pflease", "list"]), &Started, &local()).expect("lease");
     assert_eq!(start_cell(&output), "2023-11-15 00:13:20");
 }
 
 #[test]
 fn list_utc_shows_times_in_utc() {
-    let output = run(&parse(&["pflease", "list", "--utc"]), &Started, &local()).expect("lease");
+    let output = list(&parse(&["pflease", "list", "--utc"]), &Started, &local()).expect("lease");
     assert_eq!(start_cell(&output), "2023-11-14 22:13:20");
 }
 
@@ -116,7 +127,18 @@ fn no_env(_: &str) -> Option<OsString> {
 
 #[test]
 fn execute_stops_on_a_config_error_before_running() {
-    let err = execute(&parse(&["pflease", "list"]), &no_env, &local()).expect_err("no host");
+    let mut out = Vec::new();
+    let mut terminal = Terminal {
+        input: &mut &b""[..],
+        out: &mut out,
+    };
+    let err = execute(
+        &parse(&["pflease", "list"]),
+        &no_env,
+        &local(),
+        &mut terminal,
+    )
+    .expect_err("no host");
     assert!(matches!(err, RunError::Config(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
@@ -166,7 +188,7 @@ fn hostnames(output: &str) -> Vec<&str> {
 
 #[test]
 fn list_applies_the_sort_flags() {
-    let output = run(
+    let output = list(
         &parse(&["pflease", "list", "--sort", "hostname", "--reverse"]),
         &Two,
         &local(),
@@ -177,7 +199,7 @@ fn list_applies_the_sort_flags() {
 
 #[test]
 fn list_applies_the_filter_flags() {
-    let output = run(
+    let output = list(
         &parse(&["pflease", "list", "--ip", "10.0.0.2"]),
         &Two,
         &local(),
@@ -188,12 +210,58 @@ fn list_applies_the_filter_flags() {
 
 #[test]
 fn list_shows_only_leases_without_all() {
-    let output = run(&parse(&["pflease", "list"]), &Two, &local()).expect("leases");
+    let output = list(&parse(&["pflease", "list"]), &Two, &local()).expect("leases");
     assert_eq!(hostnames(&output), ["alpha", "beta"]);
 }
 
 #[test]
 fn list_all_adds_the_static_mappings() {
-    let output = run(&parse(&["pflease", "list", "--all"]), &Two, &local()).expect("leases");
+    let output = list(&parse(&["pflease", "list", "--all"]), &Two, &local()).expect("leases");
     assert_eq!(hostnames(&output), ["alpha", "beta", "gamma"]);
+}
+
+#[test]
+fn promote_without_a_vars_file_names_the_three_ways_to_set_it() {
+    let err = list(&parse(&["pflease", "promote", "10.0.0.1"]), &Two, &local())
+        .expect_err("no vars file");
+    assert!(matches!(err, RunError::NoVarsFile), "{err:?}");
+    assert_eq!(
+        err.to_string(),
+        "promote needs the Ansible vars file: set `vars_file` in the config file, the \
+         PFLEASE_VARS_FILE environment variable, or --vars-file"
+    );
+}
+
+#[test]
+fn promote_dry_run_prints_the_diff_and_leaves_the_vars_file() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("pfsense.yml");
+    let text = "pfsense_dhcp_static_maps:\n  opt1:\n    - {hostname: alpha, mac: \"02:00:00:00:00:01\", ip: 10.0.0.1}\n";
+    std::fs::write(&path, text).expect("write vars");
+    let cli = parse(&[
+        "pflease",
+        "promote",
+        "10.0.0.2",
+        "--interface",
+        "opt1",
+        "--dry-run",
+    ]);
+    let mut out = Vec::new();
+    let mut terminal = Terminal {
+        input: &mut &b""[..],
+        out: &mut out,
+    };
+
+    run(&cli, &Two, Some(&path), &local(), &mut terminal).expect("dry run");
+
+    let name = path.display();
+    assert_eq!(
+        String::from_utf8(out).expect("UTF-8"),
+        format!(
+            "--- {name}\n+++ {name}\n@@ -1,3 +1,6 @@\n pfsense_dhcp_static_maps:\n   opt1:\n     - \
+             {{hostname: alpha, mac: \"02:00:00:00:00:01\", ip: 10.0.0.1}}\n+    - hostname: beta\n\
+             +      mac: \"02:00:00:00:00:02\"\n+      ip: 10.0.0.2\n{name} not written.\n"
+        )
+    );
+    assert_eq!(std::fs::read_to_string(&path).expect("read vars"), text);
 }

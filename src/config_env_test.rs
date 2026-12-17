@@ -97,3 +97,17 @@ fn non_utf8_identity_file_is_kept_as_a_path() {
         Some(NOT_UTF8)
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_vars_file_is_kept_as_a_path() {
+    use std::os::unix::ffi::OsStrExt;
+    let settings = load_with_raw("PFLEASE_VARS_FILE", NOT_UTF8).expect("loads");
+    assert_eq!(
+        settings
+            .vars_file
+            .as_deref()
+            .map(|path| path.as_os_str().as_bytes()),
+        Some(NOT_UTF8)
+    );
+}

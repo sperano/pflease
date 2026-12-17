@@ -32,6 +32,7 @@ fn settings() -> Settings {
         port: None,
         identity_file: None,
         lease_file: "/var/db/leases".into(),
+        vars_file: None,
         interfaces: Subnets::default(),
     }
 }

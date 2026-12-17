@@ -12,7 +12,8 @@ Goals, in order:
 
 1. List every lease (IP, MAC, hostname, start/end, state, interface).
 2. Filter and sort them (by hostname, MAC, IP range, state, interface).
-3. Promote a lease to a static mapping on the firewall.
+3. Promote a lease to a static mapping (through hollingsworth's Ansible
+   vars, not the firewall).
 
 Leases are read over SSH from the single configured pfSense firewall. The
 verified deployment runs pfSense Plus 26.03 with ISC `dhcpd`, so the source
@@ -29,10 +30,13 @@ key-authenticated `admin` account; keep the SSH host and user in runtime
 configuration rather than in source. The REST API package is not installed on the target firewall and is
 in maintenance mode, and ISC DHCP is deprecated; keep transport and parsing
 separate behind the `LeaseSource` trait so a Kea reader can replace the
-parser and lease-file path without changing the display or filter code. The
-write path for static mappings is decided separately, before `promote`; SSH
-read access does not imply direct edits to `config.xml`. Recorded,
-anonymized source fixtures are in `tests/fixtures/`.
+parser and lease-file path without changing the display or filter code.
+Static mappings are owned by Ansible in the hollingsworth repository, which
+deletes any mapping on a listed interface that its vars do not declare, so
+`promote` never writes to the firewall: it edits the
+`pfsense_dhcp_static_maps` list of the Ansible host vars file (`vars_file`)
+with a lossless YAML editor (see `src/vars.rs`), and the user commits it and
+runs Ansible. Recorded, anonymized source fixtures are in `tests/fixtures/`.
 
 Settings come from `~/.config/pflease/config.toml` (or `--config`), then
 `PFLEASE_*` environment variables, then flags; see `src/config.rs`. No

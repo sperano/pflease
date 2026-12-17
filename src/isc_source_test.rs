@@ -19,6 +19,7 @@ fn settings() -> Settings {
         port: None,
         identity_file: None,
         lease_file: "/var/dhcpd/var/db/dhcpd.leases".into(),
+        vars_file: None,
         interfaces: fixture_subnets(),
     }
 }

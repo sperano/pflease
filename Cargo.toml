@@ -15,9 +15,11 @@ clap = { version = "4", features = ["derive"] }
 jiff = "0.2"
 roxmltree = "0.21.2"
 serde = { version = "1", features = ["derive"] }
+similar = { version = "2", default-features = false, features = ["text"] }
 thiserror = "2"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 unicode-width = "0.2"
+yaml-edit = { version = "0.3.6", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"
