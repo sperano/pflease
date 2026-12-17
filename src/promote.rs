@@ -14,6 +14,7 @@ use std::str::FromStr;
 
 use similar::TextDiff;
 
+use crate::staged::Staged;
 use crate::vars::{self, Change, StaticMap, VarsError};
 use crate::{Lease, LeaseSource, LeaseState, MacAddr, SourceError};
 
@@ -185,16 +186,7 @@ pub fn run(
         writeln!(out, "{name} not written.")?;
         return Ok(());
     }
-    if read(path)? != text {
-        return Err(PromoteError::Changed {
-            path: path.to_owned(),
-        });
-    }
-    std::fs::write(path, edited).map_err(|source| PromoteError::File {
-        action: "write",
-        path: path.to_owned(),
-        source,
-    })?;
+    write(path, &text, &edited)?;
     writeln!(out, "Wrote {name}. {NEXT_STEPS}")?;
     Ok(())
 }
@@ -281,6 +273,25 @@ fn read(path: &Path) -> Result<String, PromoteError> {
         path: path.to_owned(),
         source,
     })
+}
+
+/// Replaces `path` with `edited` atomically, unless it no longer holds
+/// `text`: checked once `edited` is on disk, just before the rename, so the
+/// window for an edit to be lost is as short as it can be without a lock
+/// that editors and git would not take anyway.
+fn write(path: &Path, text: &str, edited: &str) -> Result<(), PromoteError> {
+    let failed = |source| PromoteError::File {
+        action: "write",
+        path: path.to_owned(),
+        source,
+    };
+    let staged = Staged::new(path, edited).map_err(failed)?;
+    if read(path)? != text {
+        return Err(PromoteError::Changed {
+            path: path.to_owned(),
+        });
+    }
+    staged.commit().map_err(failed)
 }
 
 /// Whether to write: never on a dry run, always with [`Mode::Yes`], else

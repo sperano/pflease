@@ -241,15 +241,18 @@ fn refuses_a_file_without_static_maps() {
 
 #[test]
 fn refuses_an_interface_whose_value_is_not_a_list() {
-    let text = "pfsense_dhcp_static_maps:\n  lan:\n";
+    for value in ["", " text", " {a: b}"] {
+        let text = format!("pfsense_dhcp_static_maps:\n  lan:{value}\n");
 
-    assert_eq!(
-        apply(text, "lan", &map("a", 1, [192, 0, 2, 1])),
-        Err(VarsError::UnknownInterface {
-            interface: "lan".into(),
-            known: vec!["lan".into()],
-        })
-    );
+        let err = apply(&text, "lan", &map("a", 1, [192, 0, 2, 1])).expect_err("not a list");
+
+        assert_eq!(err, VarsError::NotAList("lan".into()), "{value:?}");
+        assert_eq!(
+            err.to_string(),
+            "interface `lan` under `pfsense_dhcp_static_maps` is not a list; make it one by \
+             hand (`[]` when it has no mapping yet)"
+        );
+    }
 }
 
 #[test]
@@ -277,6 +280,34 @@ fn refuses_an_entry_without_an_address() {
             interface: "lan".into(),
             position: 1,
             reason: "no `ip`".into(),
+        })
+    );
+}
+
+#[test]
+fn refuses_an_entry_with_an_invalid_address() {
+    let text = "pfsense_dhcp_static_maps:\n  lan:\n    - {hostname: a, mac: \"02:00:00:00:00:01\", ip: 999.0.0.1}\n";
+
+    assert_eq!(
+        apply(text, "lan", &map("c", 3, [192, 0, 2, 3])),
+        Err(VarsError::InvalidEntry {
+            interface: "lan".into(),
+            position: 1,
+            reason: "invalid `ip` \"999.0.0.1\"".into(),
+        })
+    );
+}
+
+#[test]
+fn refuses_an_entry_without_a_mac() {
+    let text = "pfsense_dhcp_static_maps:\n  lan:\n    - {hostname: a, ip: 192.0.2.1}\n";
+
+    assert_eq!(
+        apply(text, "lan", &map("c", 3, [192, 0, 2, 3])),
+        Err(VarsError::InvalidEntry {
+            interface: "lan".into(),
+            position: 1,
+            reason: "no `mac`".into(),
         })
     );
 }
@@ -321,12 +352,52 @@ fn quotes_values_yaml_1_1_would_not_read_as_the_same_string() {
 }
 
 #[test]
+fn adds_a_description_alone_to_a_flow_entry() {
+    let described = StaticMap {
+        descr: Some("Front door".into()),
+        ..map("node1", 0x11, [192, 0, 2, 11])
+    };
+
+    let (text, change) = apply(FIXTURE, "opt8", &described).expect("updated");
+
+    assert_eq!(change, Change::Updated);
+    assert_eq!(
+        text,
+        fixture_with(
+            "{hostname: node1, mac: \"02:00:00:00:00:11\", ip: 192.0.2.11}",
+            "{hostname: node1, mac: \"02:00:00:00:00:11\", ip: 192.0.2.11, descr: Front door}",
+        )
+    );
+}
+
+#[test]
+fn quotes_a_renamed_hostname_yaml_1_1_would_misread() {
+    let renamed = map("1234", 0x11, [192, 0, 2, 11]);
+
+    let (text, change) = apply(FIXTURE, "opt8", &renamed).expect("updated");
+
+    assert_eq!(change, Change::Updated);
+    assert_eq!(
+        text,
+        fixture_with(
+            "{hostname: node1, mac: \"02:00:00:00:00:11\", ip: 192.0.2.11}",
+            "{hostname: \"1234\", mac: \"02:00:00:00:00:11\", ip: 192.0.2.11}",
+        )
+    );
+}
+
+#[test]
+fn plain_safe_text_excludes_every_yaml_1_1_reserved_word_in_any_case() {
+    for word in ["y", "N", "Yes", "NO", "true", "False", "ON", "off", "Null"] {
+        assert!(!is_plain_safe(word), "{word}");
+    }
+}
+
+#[test]
 fn plain_safe_text_starts_with_a_letter_and_avoids_yaml_syntax() {
     assert!(is_plain_safe("node-1"));
     assert!(is_plain_safe("Mini PC - rack/2.0"));
     assert!(!is_plain_safe("1234"));
-    assert!(!is_plain_safe("On"));
-    assert!(!is_plain_safe("null"));
     assert!(!is_plain_safe("a: b"));
     assert!(!is_plain_safe("a # b"));
     assert!(!is_plain_safe("trailing "));

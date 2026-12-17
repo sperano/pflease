@@ -118,20 +118,23 @@ fn next_steps_name_the_ansible_recipe() {
 }
 
 #[test]
-fn confirm_writes_on_yes_ignoring_case() {
-    let (_dir, path) = vars_file(VARS);
+fn confirm_writes_on_y_or_yes_ignoring_case() {
+    for answer in ["y\n", " YES\n"] {
+        let (_dir, path) = vars_file(VARS);
 
-    let output = promote(&beta(), &path, Mode::Confirm, " YES\n").expect("promoted");
+        let output = promote(&beta(), &path, Mode::Confirm, answer).expect("promoted");
 
-    let name = path.display();
-    assert_eq!(
-        output,
-        format!(
-            "{}{HUNK}Write {name}? [y/N] Wrote {name}. {NEXT_STEPS}\n",
-            header(&path)
-        )
-    );
-    assert_eq!(contents(&path), PROMOTED);
+        let name = path.display();
+        assert_eq!(
+            output,
+            format!(
+                "{}{HUNK}Write {name}? [y/N] Wrote {name}. {NEXT_STEPS}\n",
+                header(&path)
+            ),
+            "{answer:?}"
+        );
+        assert_eq!(contents(&path), PROMOTED, "{answer:?}");
+    }
 }
 
 #[test]
@@ -262,7 +265,7 @@ impl Read for EditsWhileAsked {
 
 #[test]
 fn a_file_changed_while_asking_is_not_overwritten() {
-    let (_dir, path) = vars_file(VARS);
+    let (dir, path) = vars_file(VARS);
     let mut input = BufReader::new(EditsWhileAsked {
         path: path.clone(),
         answer: b"y\n",
@@ -280,6 +283,32 @@ fn a_file_changed_while_asking_is_not_overwritten() {
 
     assert!(matches!(err, PromoteError::Changed { .. }), "{err:?}");
     assert_eq!(contents(&path), "edited: true\n");
+    assert_eq!(std::fs::read_dir(dir.path()).expect("dir").count(), 1);
+}
+
+#[test]
+fn a_write_failure_names_the_file_and_leaves_it_whole() {
+    use std::os::unix::fs::PermissionsExt;
+    /// Read and search only: no file can be created in the directory.
+    const READ_ONLY_DIR: u32 = 0o555;
+    /// The owner may create files again.
+    const WRITABLE_DIR: u32 = 0o755;
+    let (dir, path) = vars_file(VARS);
+    let read_only = std::fs::Permissions::from_mode(READ_ONLY_DIR);
+    std::fs::set_permissions(dir.path(), read_only).expect("chmod");
+
+    let result = promote(&beta(), &path, Mode::Yes, "");
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(WRITABLE_DIR))
+        .expect("chmod back, so the temp dir is removed");
+
+    let err = result.expect_err("read-only dir");
+
+    assert!(
+        matches!(&err, PromoteError::File { action: "write", path: p, source }
+            if *p == path && source.kind() == io::ErrorKind::PermissionDenied),
+        "{err:?}"
+    );
+    assert_eq!(contents(&path), VARS);
 }
 
 #[test]

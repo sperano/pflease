@@ -16,6 +16,7 @@ pub mod promote;
 pub mod sort;
 pub mod source;
 pub mod ssh;
+pub mod staged;
 pub mod state;
 pub mod staticmap;
 pub mod subnets;

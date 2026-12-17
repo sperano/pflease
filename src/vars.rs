@@ -18,6 +18,8 @@
 //! - An interface not in `pfsense_dhcp_static_maps` is refused, never
 //!   added: listing it would make Ansible delete every mapping pfSense has
 //!   there that the new list does not declare.
+//! - An interface listed with a value that is not a list (`lan:` alone)
+//!   is refused too, with its own error: fixing it is a hand edit.
 //! - Two entries with the mapping's MAC, or another entry with its address
 //!   or hostname (pfSense refuses a duplicate of any of the three), are
 //!   refused. An entry whose `mac` or `ip` does not parse is refused too,
@@ -89,6 +91,13 @@ pub enum VarsError {
         interface: String,
         known: Vec<String>,
     },
+    /// The interface is under `pfsense_dhcp_static_maps`, but its value is
+    /// not a list (empty, or a scalar or mapping).
+    #[error(
+        "interface `{0}` under `{STATIC_MAPS_KEY}` is not a list; make it one by hand \
+         (`[]` when it has no mapping yet)"
+    )]
+    NotAList(String),
     /// An entry of the interface's list is not a mapping with a valid
     /// `mac` and `ip`.
     #[error("{interface} entry {position}: {reason}")]
@@ -142,12 +151,16 @@ pub fn apply(text: &str, interface: &str, map: &StaticMap) -> Result<(String, Ch
         .document()
         .and_then(|doc| doc.get_mapping(STATIC_MAPS_KEY))
         .ok_or(VarsError::NoStaticMaps)?;
-    let list = maps
-        .get_sequence(interface)
-        .ok_or_else(|| VarsError::UnknownInterface {
-            interface: interface.to_owned(),
-            known: maps.keys().filter_map(|key| text_of(&key)).collect(),
-        })?;
+    let list = maps.get_sequence(interface).ok_or_else(|| {
+        if maps.contains_key(interface) {
+            VarsError::NotAList(interface.to_owned())
+        } else {
+            VarsError::UnknownInterface {
+                interface: interface.to_owned(),
+                known: maps.keys().filter_map(|key| text_of(&key)).collect(),
+            }
+        }
+    })?;
     let entries = read_entries(&list, interface)?;
     let change = if let Some(entry) = find_own(&entries, interface, map)? {
         update(entry, map)
