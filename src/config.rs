@@ -36,6 +36,7 @@ pub enum Setting {
     Port,
     IdentityFile,
     LeaseFile,
+    VarsFile,
     Firewall,
 }
 
@@ -49,6 +50,7 @@ impl Setting {
             Self::Port => "port",
             Self::IdentityFile => "identity_file",
             Self::LeaseFile => "lease_file",
+            Self::VarsFile => "vars_file",
             Self::Firewall => "firewall",
         }
     }
@@ -62,6 +64,7 @@ impl Setting {
             Self::Port => "PFLEASE_PORT",
             Self::IdentityFile => "PFLEASE_IDENTITY_FILE",
             Self::LeaseFile => "PFLEASE_LEASE_FILE",
+            Self::VarsFile => "PFLEASE_VARS_FILE",
             Self::Firewall => "PFLEASE_FIREWALL",
         }
     }
@@ -75,6 +78,7 @@ impl Setting {
             Self::Port => "--port",
             Self::IdentityFile => "--identity-file",
             Self::LeaseFile => "--lease-file",
+            Self::VarsFile => "--vars-file",
             Self::Firewall => "--firewall",
         }
     }
@@ -89,6 +93,8 @@ pub struct Layer {
     pub port: Option<NonZeroU16>,
     pub identity_file: Option<PathBuf>,
     pub lease_file: Option<String>,
+    /// The Ansible vars file holding the static mappings `promote` edits.
+    pub vars_file: Option<PathBuf>,
     /// Interface name to the subnet it serves (CIDR, `a-b` range or
     /// address); only the config file sets it, and a firewall's table
     /// replaces the top-level one as a whole.
@@ -106,6 +112,7 @@ impl Layer {
                 .identity_file
                 .filter(|path| !path.as_os_str().is_empty()),
             lease_file: self.lease_file.filter(|path| !path.is_empty()),
+            vars_file: self.vars_file.filter(|path| !path.as_os_str().is_empty()),
             interfaces: self.interfaces.filter(|table| !table.is_empty()),
         }
     }
@@ -118,6 +125,7 @@ impl Layer {
             port: self.port.or(lower.port),
             identity_file: self.identity_file.or(lower.identity_file),
             lease_file: self.lease_file.or(lower.lease_file),
+            vars_file: self.vars_file.or(lower.vars_file),
             interfaces: self.interfaces.or(lower.interfaces),
         }
     }
@@ -133,6 +141,7 @@ struct FileConfig {
     port: Option<NonZeroU16>,
     identity_file: Option<PathBuf>,
     lease_file: Option<String>,
+    vars_file: Option<PathBuf>,
     interfaces: Option<BTreeMap<String, String>>,
     #[serde(default)]
     firewalls: BTreeMap<String, Layer>,
@@ -162,6 +171,8 @@ pub struct Settings {
     pub identity_file: Option<PathBuf>,
     /// Path of the lease database on the firewall.
     pub lease_file: String,
+    /// The Ansible vars file `promote` edits; `None` when set nowhere.
+    pub vars_file: Option<PathBuf>,
     /// The subnet each interface serves, to name a lease's interface.
     pub interfaces: Subnets,
 }
@@ -280,8 +291,8 @@ type Env<'a> = &'a dyn Fn(&str) -> Option<OsString>;
 ///
 /// Returns a [`ConfigError`] when the file cannot be read or parsed, the
 /// selected firewall is not defined, a value is invalid (a `PFLEASE_*`
-/// variable other than `PFLEASE_IDENTITY_FILE` that is not UTF-8
-/// included), or `host` is set nowhere.
+/// variable other than `PFLEASE_IDENTITY_FILE` and `PFLEASE_VARS_FILE`
+/// that is not UTF-8 included), or `host` is set nowhere.
 pub fn load(options: &Options, env: Env<'_>) -> Result<Settings, ConfigError> {
     let env = |name: &str| env(name).filter(|value| !value.is_empty());
     let path = options.config.clone().or_else(|| default_path(&env));
@@ -358,6 +369,7 @@ fn file_layer(
         port: file.port,
         identity_file: file.identity_file,
         lease_file: file.lease_file,
+        vars_file: file.vars_file,
         interfaces: file.interfaces,
     };
     Ok(named.without_empty().over(top.without_empty()))
@@ -391,6 +403,7 @@ fn env_layer(env: Env<'_>) -> Result<Layer, ConfigError> {
         port,
         identity_file: env(Setting::IdentityFile.env()).map(PathBuf::from),
         lease_file: env_text(env, Setting::LeaseFile)?,
+        vars_file: env(Setting::VarsFile.env()).map(PathBuf::from),
         interfaces: None,
     })
 }
@@ -415,6 +428,7 @@ fn finish(merged: Layer, path: Option<PathBuf>) -> Result<Settings, ConfigError>
         lease_file: merged
             .lease_file
             .unwrap_or_else(|| DEFAULT_LEASE_FILE.to_owned()),
+        vars_file: merged.vars_file,
         interfaces: subnets(merged.interfaces.unwrap_or_default())?,
     })
 }

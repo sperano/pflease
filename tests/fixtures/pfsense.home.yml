@@ -1,0 +1,29 @@
+---
+# pfSense's settings, converged by pfsense.yaml: one top-level key per
+# section (its tag and `just pfsense-<section>`).
+
+# dhcp: DHCP static mappings per pfSense DHCP interface (the config.xml
+# name, as `opt8`). The list is the whole truth for its interface.
+pfsense_dhcp_static_maps:
+  # Lab, 192.0.2.0/24.
+  opt8:
+    - {hostname: node1, mac: "02:00:00:00:00:11", ip: 192.0.2.11}
+    - hostname: node2
+      mac: "02:00:00:00:00:12"
+      ip: 192.0.2.12
+      descr: Mini PC - rack
+    - {hostname: node3, mac: "02:00:00:00:00:13", ip: 192.0.2.13}  # formerly node0
+    # The switch's management port.
+    - hostname: switch
+      mac: "02:00:00:00:00:39"
+      ip: 192.0.2.39
+  # Devices, 198.51.100.0/24.
+  opt2:
+    - {hostname: printer, mac: "02:00:00:00:01:10", ip: 198.51.100.10}
+
+# firewall: aliases and rules.
+pfsense_firewall:
+  node_exporter:
+    alias: node_exporter_offcluster
+    interface: opt8
+    port: 9100

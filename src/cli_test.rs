@@ -16,6 +16,7 @@ fn list_args(extra: &[&str]) -> FilterArgs {
     let args: Vec<&str> = ["pflease", "list"].iter().chain(extra).copied().collect();
     match parse(&args).command {
         Command::List { filter, .. } => filter,
+        Command::Promote(_) => unreachable!("parsed a list command"),
     }
 }
 
@@ -23,6 +24,7 @@ fn sort_args(extra: &[&str]) -> SortArgs {
     let args: Vec<&str> = ["pflease", "list"].iter().chain(extra).copied().collect();
     match parse(&args).command {
         Command::List { sort, .. } => sort,
+        Command::Promote(_) => unreachable!("parsed a list command"),
     }
 }
 
@@ -248,6 +250,8 @@ fn config_flags_map_to_options_after_the_subcommand() {
         "/keys/fw",
         "--lease-file",
         "/tmp/dhcpd.leases",
+        "--vars-file",
+        "/repo/pfsense.yml",
     ])
     .expect("flags parse");
     assert_eq!(
@@ -261,6 +265,7 @@ fn config_flags_map_to_options_after_the_subcommand() {
                 port: NonZeroU16::new(TEST_PORT),
                 identity_file: Some("/keys/fw".into()),
                 lease_file: Some("/tmp/dhcpd.leases".into()),
+                vars_file: Some("/repo/pfsense.yml".into()),
                 interfaces: None,
             },
         }
