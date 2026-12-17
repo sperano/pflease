@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use super::{LeaseRef, Mode, NEXT_STEPS, PromoteError, Request, mapping, run, select};
+use super::{
+    LeaseRef, Mode, NEXT_STEPS, ParseLeaseRefError, PromoteError, Request, mapping, run, select,
+};
 use crate::source::FakeSource;
 use crate::vars::{StaticMap, VarsError};
 use crate::{Lease, LeaseState, MacAddr};
@@ -349,9 +351,11 @@ fn parses_a_lease_reference() {
         Ok(LeaseRef::Ip(Ipv4Addr::new(10, 0, 0, 1)))
     );
     assert_eq!("02:00:00:00:00:0a".parse(), Ok(LeaseRef::Mac(mac(0x0a))));
+    let err = "camera".parse::<LeaseRef>().expect_err("not a lease");
+    assert_eq!(err, ParseLeaseRefError("camera".to_owned()));
     assert_eq!(
-        "camera".parse::<LeaseRef>(),
-        Err("\"camera\" is neither an IPv4 address nor a MAC address".to_owned())
+        err.to_string(),
+        "\"camera\" is neither an IPv4 address nor a MAC address"
     );
 }
 

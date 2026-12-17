@@ -33,14 +33,20 @@ pub enum LeaseRef {
     Mac(MacAddr),
 }
 
+/// Why a string names no lease: it is neither an IPv4 address nor a MAC
+/// address; holds the input.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} is neither an IPv4 address nor a MAC address")]
+pub struct ParseLeaseRefError(pub String);
+
 impl FromStr for LeaseRef {
-    type Err = String;
+    type Err = ParseLeaseRefError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         s.parse()
             .map(Self::Ip)
             .or_else(|_| s.parse().map(Self::Mac))
-            .map_err(|_| format!("{s:?} is neither an IPv4 address nor a MAC address"))
+            .map_err(|_| ParseLeaseRefError(s.to_owned()))
     }
 }
 
