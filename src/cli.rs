@@ -20,8 +20,8 @@ pub struct Cli {
     pub command: Command,
 }
 
-/// Where to find the firewall; each flag overrides the config file and the
-/// matching `PFLEASE_*` environment variable.
+/// Where to find the firewall and the Ansible vars file; each flag overrides
+/// the config file and the matching `PFLEASE_*` environment variable.
 #[derive(Debug, Default, Args)]
 pub struct ConfigArgs {
     /// Config file [default: ~/.config/pflease/config.toml, or under
